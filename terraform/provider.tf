@@ -14,19 +14,13 @@ terraform {
   backend "s3" {
     bucket         = "<TF_STATE_BUCKET>"
     key            = "joindevops-cost-alerts.tfstate"
-    region         = "ap-south-1"
+    region         = "us-east-1"
     encrypt        = true
     use_lockfile   = true # Enables native S3 state locking (Terraform 1.10+)
   }
 }
 
-# Configure the AWS Provider, our alert endpoint lives in Mumbai
+# Configure the AWS Provider. Everything runs in us-east-1, the same region as the member stacks.
 provider "aws" {
-  region = "ap-south-1"
-}
-
-# Member stacks run in us-east-1, so the template and scanner code bucket must be there too
-provider "aws" {
-  alias  = "us_east_1"
   region = "us-east-1"
 }

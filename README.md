@@ -44,7 +44,7 @@ MEMBER AWS ACCOUNT (us-east-1, one CloudFormation stack)
   Scanner Lambda ────┘        │ (every 6 h, read-only, JSON report)
                               │ HTTPS push
                               ▼
-YOUR AWS ACCOUNT (ap-south-1)
+YOUR AWS ACCOUNT (us-east-1)
   API Gateway  POST /sns  ─►  Lambda  joindevops-prod-cost-alert-handler
       1. Topic name must be joindevops-<BATCH>-<PHONE>
       2. Verify SNS signature (fakes rejected)
@@ -130,7 +130,7 @@ read -rs WATI_TOKEN
 ```
 
 ```bash
-aws ssm put-parameter --region ap-south-1 --name /joindevops/prod/cost-alerts/wati-api-key --type SecureString --overwrite --value "$WATI_TOKEN"
+aws ssm put-parameter --region us-east-1 --name /joindevops/prod/cost-alerts/wati-api-key --type SecureString --overwrite --value "$WATI_TOKEN"
 ```
 
 With or without the `Bearer ` prefix both work.
@@ -140,7 +140,7 @@ With or without the `Bearer ` prefix both work.
 1. Open `launch_stack_url`, enter your number and batch `TEST`, create the stack.
 2. Watch the logs:
    ```bash
-   aws logs tail /aws/lambda/joindevops-prod-cost-alert-handler --follow --region ap-south-1
+   aws logs tail /aws/lambda/joindevops-prod-cost-alert-handler --follow --region us-east-1
    ```
    You should see `confirmed subscription` and `DRY_RUN would send ... aws_monitor_welcome`.
 3. **Fake a budget alert** (real SNS signature, so it tests the full path): in the test account, **SNS → Topics → `joindevops-TEST-<number>` → Publish message**, body:
@@ -214,7 +214,7 @@ Daily budget checkpoints are $0.50, $1, $1.50, $2, $3, so a limit of $1.80 alert
 ### Look at what happened
 
 ```bash
-aws logs tail /aws/lambda/joindevops-prod-cost-alert-handler --since 1d --region ap-south-1
+aws logs tail /aws/lambda/joindevops-prod-cost-alert-handler --since 1d --region us-east-1
 ```
 
 Every message ends with a line `member=<phone> batch=<b> account=<id> result=<...>`. Results: `sent`, `below-limit`, `rate-limited`, `already-reported`, `nothing-to-report`, `phone-bound-to-other-account`, `send-failed`, `duplicate`.
@@ -224,7 +224,7 @@ Every message ends with a line `member=<phone> batch=<b> account=<id> result=<..
 A number is linked to the first AWS account that used it, so nobody can send alerts to someone else's number from another account. To reset:
 
 ```bash
-aws dynamodb delete-item --region ap-south-1 --table-name joindevops-prod-cost-alerts --key '{"pk":{"S":"bind#919876543210"}}'
+aws dynamodb delete-item --region us-east-1 --table-name joindevops-prod-cost-alerts --key '{"pk":{"S":"bind#919876543210"}}'
 ```
 
 ### Update the scanner or member template
@@ -309,6 +309,7 @@ WhatsApp policy: entering their own number in the stack is the member's opt-in. 
 
 ## 11. Changes from the original design doc
 
+- **Everything runs in us-east-1** (the design doc had our side in ap-south-1). Same region as the member stacks, so one provider and one region to look in.
 - **API Gateway HTTP API instead of a Lambda Function URL**: same cost (cents), and avoids the newer Function URL permission rules.
 - **Scanner Lambda in the member account** (read-only) to catch resources running continuously and free tier usage. Budgets alone can't see which resources are running.
 - **Monthly budget** added, with the amount chosen by the member.

@@ -48,7 +48,7 @@ resource "aws_iam_role_policy" "alert_handler" {
         Action   = "kms:Decrypt"
         Resource = "*"
         Condition = {
-          StringEquals = { "kms:ViaService" = "ssm.ap-south-1.amazonaws.com" }
+          StringEquals = { "kms:ViaService" = "ssm.us-east-1.amazonaws.com" }
         }
       },
       {
