@@ -1,0 +1,210 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  JoinDevOps AWS cost alerts on WhatsApp. Creates a daily and a monthly AWS Budget,
+  a read-only resource scanner and an SNS topic that pushes alerts to JoinDevOps.
+  You will receive AWS cost alerts on WhatsApp. Delete this stack to stop.
+
+# Values in __DOUBLE_UNDERSCORES__ are filled in by the JoinDevOps Terraform before upload.
+
+Metadata:
+  AWS::CloudFormation::Interface:
+    ParameterGroups:
+      - Label: { default: "Your details" }
+        Parameters: [WhatsAppNumber, Batch, MonthlyBudgetUSD]
+    ParameterLabels:
+      WhatsAppNumber: { default: "WhatsApp number (country code + number, digits only)" }
+      Batch: { default: "Batch (leave PUBLIC if you are not in a batch)" }
+      MonthlyBudgetUSD: { default: "Monthly budget in USD" }
+
+Parameters:
+  WhatsAppNumber:
+    Type: String
+    Description: "Example: 919876543210 (91 = India). No +, spaces or dashes."
+    AllowedPattern: "^[1-9][0-9]{9,14}$"
+    ConstraintDescription: "Digits only, with country code, e.g. 919876543210"
+  Batch:
+    Type: String
+    Default: PUBLIC
+    Description: "Your batch code, e.g. B12. Your daily limit is set per batch by JoinDevOps."
+    AllowedPattern: "^[A-Za-z0-9]{1,20}$"
+    ConstraintDescription: "Letters and digits only, e.g. B12"
+  MonthlyBudgetUSD:
+    Type: Number
+    Default: 10
+    MinValue: 1
+    Description: "You get WhatsApp alerts at 50%, 80% and 100% of this, and when AWS forecasts you will cross it."
+
+Rules:
+  MustBeUsEast1:
+    Assertions:
+      - Assert: !Equals [!Ref "AWS::Region", us-east-1]
+        AssertDescription: "Create this stack in us-east-1 (N. Virginia). Use the Launch Stack link, it opens that region."
+
+Resources:
+  # ---------------------------------------------------------------- SNS
+  AlertTopic:
+    Type: AWS::SNS::Topic
+    Properties:
+      TopicName: !Sub "joindevops-${Batch}-${WhatsAppNumber}"
+      DisplayName: JoinDevOps cost alerts
+
+  AlertTopicPolicy:
+    Type: AWS::SNS::TopicPolicy
+    Properties:
+      Topics: [!Ref AlertTopic]
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: AllowOwnAccount
+            Effect: Allow
+            Principal: { AWS: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:root" }
+            Action: ["sns:Publish", "sns:Subscribe", "sns:GetTopicAttributes"]
+            Resource: !Ref AlertTopic
+          - Sid: AllowBudgetsFromThisAccount
+            Effect: Allow
+            Principal: { Service: budgets.amazonaws.com }
+            Action: sns:Publish
+            Resource: !Ref AlertTopic
+            Condition:
+              StringEquals: { "aws:SourceAccount": !Ref AWS::AccountId }
+              ArnLike: { "aws:SourceArn": !Sub "arn:${AWS::Partition}:budgets::${AWS::AccountId}:*" }
+
+  # Pushes alerts to JoinDevOps. Confirmed automatically by our endpoint.
+  WebhookSubscription:
+    Type: AWS::SNS::Subscription
+    Properties:
+      TopicArn: !Ref AlertTopic
+      Protocol: https
+      Endpoint: "__WEBHOOK_URL__"
+
+  # ---------------------------------------------------------------- budgets
+  # Checkpoints only: JoinDevOps compares the spend with your batch limit.
+  DailyBudget:
+    Type: AWS::Budgets::Budget
+    DependsOn: AlertTopicPolicy
+    Properties:
+      Budget:
+        BudgetName: joindevops-daily
+        BudgetType: COST
+        TimeUnit: DAILY
+        BudgetLimit: { Amount: 0.5, Unit: USD }
+        CostTypes: { IncludeCredit: false, IncludeRefund: false }
+      NotificationsWithSubscribers:
+        - Notification: { NotificationType: ACTUAL, ComparisonOperator: GREATER_THAN, Threshold: 100, ThresholdType: PERCENTAGE }
+          Subscribers: [{ SubscriptionType: SNS, Address: !Ref AlertTopic }]
+        - Notification: { NotificationType: ACTUAL, ComparisonOperator: GREATER_THAN, Threshold: 200, ThresholdType: PERCENTAGE }
+          Subscribers: [{ SubscriptionType: SNS, Address: !Ref AlertTopic }]
+        - Notification: { NotificationType: ACTUAL, ComparisonOperator: GREATER_THAN, Threshold: 300, ThresholdType: PERCENTAGE }
+          Subscribers: [{ SubscriptionType: SNS, Address: !Ref AlertTopic }]
+        - Notification: { NotificationType: ACTUAL, ComparisonOperator: GREATER_THAN, Threshold: 400, ThresholdType: PERCENTAGE }
+          Subscribers: [{ SubscriptionType: SNS, Address: !Ref AlertTopic }]
+        - Notification: { NotificationType: ACTUAL, ComparisonOperator: GREATER_THAN, Threshold: 600, ThresholdType: PERCENTAGE }
+          Subscribers: [{ SubscriptionType: SNS, Address: !Ref AlertTopic }]
+
+  MonthlyBudget:
+    Type: AWS::Budgets::Budget
+    DependsOn: AlertTopicPolicy
+    Properties:
+      Budget:
+        BudgetName: joindevops-monthly
+        BudgetType: COST
+        TimeUnit: MONTHLY
+        BudgetLimit: { Amount: !Ref MonthlyBudgetUSD, Unit: USD }
+        CostTypes: { IncludeCredit: false, IncludeRefund: false }
+      NotificationsWithSubscribers:
+        - Notification: { NotificationType: ACTUAL, ComparisonOperator: GREATER_THAN, Threshold: 50, ThresholdType: PERCENTAGE }
+          Subscribers: [{ SubscriptionType: SNS, Address: !Ref AlertTopic }]
+        - Notification: { NotificationType: ACTUAL, ComparisonOperator: GREATER_THAN, Threshold: 80, ThresholdType: PERCENTAGE }
+          Subscribers: [{ SubscriptionType: SNS, Address: !Ref AlertTopic }]
+        - Notification: { NotificationType: ACTUAL, ComparisonOperator: GREATER_THAN, Threshold: 100, ThresholdType: PERCENTAGE }
+          Subscribers: [{ SubscriptionType: SNS, Address: !Ref AlertTopic }]
+        - Notification: { NotificationType: FORECASTED, ComparisonOperator: GREATER_THAN, Threshold: 100, ThresholdType: PERCENTAGE }
+          Subscribers: [{ SubscriptionType: SNS, Address: !Ref AlertTopic }]
+
+  # ---------------------------------------------------------------- resource scanner
+  ScannerRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: { Service: lambda.amazonaws.com }
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: joindevops-scanner-read-only
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: ReadOnlyInventory
+                Effect: Allow
+                Action:
+                  - ec2:DescribeRegions
+                  - ec2:DescribeInstances
+                  - ec2:DescribeNatGateways
+                  - ec2:DescribeAddresses
+                  - ec2:DescribeVolumes
+                  - elasticloadbalancing:DescribeLoadBalancers
+                  - eks:ListClusters
+                  - eks:DescribeCluster
+                  - rds:DescribeDBInstances
+                  - freetier:GetFreeTierUsage
+                Resource: "*"
+              - Sid: PublishReport
+                Effect: Allow
+                Action: sns:Publish
+                Resource: !Ref AlertTopic
+              - Sid: OwnLogs
+                Effect: Allow
+                Action: ["logs:CreateLogStream", "logs:PutLogEvents"]
+                Resource: !GetAtt ScannerLogGroup.Arn
+
+  ScannerLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: /aws/lambda/joindevops-resource-scanner
+      RetentionInDays: 7
+
+  ScannerFunction:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: joindevops-resource-scanner
+      Description: Read-only scan of paid AWS resources for JoinDevOps WhatsApp alerts
+      Runtime: python3.13
+      Handler: scanner.lambda_handler
+      Role: !GetAtt ScannerRole.Arn
+      Timeout: 300
+      MemorySize: 256
+      Code:
+        S3Bucket: "__SCANNER_BUCKET__"
+        S3Key: "__SCANNER_KEY__"
+      Environment:
+        Variables:
+          TOPIC_ARN: !Ref AlertTopic
+      LoggingConfig:
+        LogGroup: !Ref ScannerLogGroup
+
+  ScannerSchedule:
+    Type: AWS::Events::Rule
+    Properties:
+      Name: joindevops-resource-scanner
+      ScheduleExpression: "__SCAN_SCHEDULE__"
+      State: ENABLED
+      Targets:
+        - Id: scanner
+          Arn: !GetAtt ScannerFunction.Arn
+
+  ScannerSchedulePermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Ref ScannerFunction
+      Action: lambda:InvokeFunction
+      Principal: events.amazonaws.com
+      SourceArn: !GetAtt ScannerSchedule.Arn
+
+Outputs:
+  AlertTopicArn:
+    Value: !Ref AlertTopic
+  ScannerFunctionName:
+    Description: Open this Lambda and press Test to run a scan now
+    Value: !Ref ScannerFunction
