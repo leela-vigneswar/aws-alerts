@@ -89,7 +89,7 @@ class FakeResp:
 @pytest.fixture()
 def h(monkeypatch):
     with mock_aws():
-        monkeypatch.setenv("AWS_DEFAULT_REGION", "ap-south-1")
+        monkeypatch.setenv("AWS_DEFAULT_REGION", "us-east-1")
         monkeypatch.setenv("TABLE_NAME", "t")
         monkeypatch.setenv("CONFIG_PARAM", "/joindevops/prod/cost-alerts/config")
         monkeypatch.setenv("WATI_KEY_PARAM", "/joindevops/prod/cost-alerts/wati-api-key")

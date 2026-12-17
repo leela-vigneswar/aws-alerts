@@ -111,9 +111,8 @@ resource "aws_lambda_permission" "apigw" {
   source_arn    = "${aws_apigatewayv2_api.main.execution_arn}/*/*"
 }
 
-# ---------------------------------------------------------------- public bucket (us-east-1): member template + scanner code
+# ---------------------------------------------------------------- public bucket: member template + scanner code (must be in us-east-1 like the member stacks)
 resource "aws_s3_bucket" "public" {
-  provider = aws.us_east_1
   bucket   = local.public_bucket
 
   tags = merge(
@@ -125,7 +124,6 @@ resource "aws_s3_bucket" "public" {
 }
 
 resource "aws_s3_bucket_ownership_controls" "public" {
-  provider = aws.us_east_1
   bucket   = aws_s3_bucket.public.id
 
   rule {
@@ -135,7 +133,6 @@ resource "aws_s3_bucket_ownership_controls" "public" {
 
 # allow a public-read bucket policy (only this bucket)
 resource "aws_s3_bucket_public_access_block" "public" {
-  provider                = aws.us_east_1
   bucket                  = aws_s3_bucket.public.id
   block_public_acls       = true
   ignore_public_acls      = true
@@ -145,7 +142,6 @@ resource "aws_s3_bucket_public_access_block" "public" {
 
 # anyone can read the template and scanner zip, nobody else can write
 resource "aws_s3_bucket_policy" "public" {
-  provider = aws.us_east_1
   bucket   = aws_s3_bucket.public.id
 
   policy = jsonencode({
@@ -168,7 +164,6 @@ resource "aws_s3_bucket_policy" "public" {
 }
 
 resource "aws_s3_object" "scanner" {
-  provider    = aws.us_east_1
   bucket      = aws_s3_bucket.public.id
   key         = local.scanner_key
   source      = data.archive_file.resource_scanner.output_path
@@ -176,7 +171,6 @@ resource "aws_s3_object" "scanner" {
 }
 
 resource "aws_s3_object" "member_template" {
-  provider     = aws.us_east_1
   bucket       = aws_s3_bucket.public.id
   key          = "member-stack.yaml"
   content      = local.member_template
