@@ -12,7 +12,7 @@ terraform {
 
   # remote state storage location
   backend "s3" {
-    bucket         = "<TF_STATE_BUCKET>"
+    bucket         = "alerts-terraform-state"
     key            = "joindevops-cost-alerts.tfstate"
     region         = "us-east-1"
     encrypt        = true

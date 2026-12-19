@@ -13,7 +13,7 @@ The Lambda puts every value on one line, because WhatsApp does not allow new lin
 
 ---
 
-## 1. `aws_cost_alert` (budget alerts)
+## 1. `aws_cost_alerts` (budget alerts)
 
 ```
 ⚠️ AWS cost alert

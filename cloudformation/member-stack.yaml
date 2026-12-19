@@ -24,10 +24,10 @@ Parameters:
     ConstraintDescription: "Digits only, with country code, e.g. 919876543210"
   Batch:
     Type: String
-    Default: PUBLIC
-    Description: "Your batch code, e.g. B12. Your daily limit is set per batch by JoinDevOps."
+    Default: DAWS
+    Description: "Your batch code, e.g. DAWS92S. Your daily limit is set per batch by JoinDevOps."
     AllowedPattern: "^[A-Za-z0-9]{1,20}$"
-    ConstraintDescription: "Letters and digits only, e.g. B12"
+    ConstraintDescription: "Letters and digits only, e.g. DAWS92S."
   MonthlyBudgetUSD:
     Type: Number
     Default: 10

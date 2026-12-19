@@ -7,7 +7,7 @@ variable "environment" {
 }
 
 variable "wati_api_endpoint" {
-    default = "<WATI_API_ENDPOINT>" # e.g. https://live-mt-server.wati.io/123456, from WATI > API Docs
+    default = "https://live-mt-server.wati.io/101461" # e.g. https://live-mt-server.wati.io/123456, from WATI > API Docs
 }
 
 variable "dry_run" {
@@ -15,11 +15,11 @@ variable "dry_run" {
 }
 
 variable "admin_phone" {
-    default = "" # e.g. 919876543210, gets a copy of every alert sent. Empty = no copy
+    default = "918074457860" # e.g. 919876543210, gets a copy of every alert sent. Empty = no copy
 }
 
 variable "template_budget" {
-    default = "aws_cost_alert"
+    default = "aws_cost_alerts"
 }
 
 variable "template_resource" {
