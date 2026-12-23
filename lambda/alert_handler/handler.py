@@ -31,6 +31,7 @@ log.setLevel(logging.INFO)
 TOPIC_RE = re.compile(r"^" + re.escape(os.environ.get("TOPIC_PREFIX", "joindevops-"))
                       + r"([A-Za-z0-9]{1,20})-([1-9][0-9]{9,14})$")
 SCAN_SUBJECT = "JOINDEVOPS_RESOURCE_SCAN"
+TEST_SUBJECT = "JOINDEVOPS_TEST"  # publish with this subject to get the welcome message again
 MAX_MESSAGE_AGE_SECONDS = 24 * 3600
 
 DEFAULT_CONFIG = {
@@ -43,7 +44,7 @@ DEFAULT_CONFIG = {
     "max_free_tier_instances": 1,            # more running micro instances than this share the 750 h
     "free_tier_alert_percent": 85,           # free tier usage % that triggers an alert
     "resource_repeat_hours": 12,             # same resource list is not re-sent within this time
-    "max_messages_per_day": {"budget": 3, "resource": 2, "welcome": 1},
+    "max_messages_per_day": {"budget": 3, "resource": 2, "welcome": 1, "test": 3},
     "timezone_name": "IST",
     "timezone_offset_minutes": 330,
 }
@@ -178,6 +179,20 @@ def bind_phone(phone, account_id):
 
 # ---------------------------------------------------------------- WATI
 
+def wati_request(phone, body):
+    """Build the WATI request for the API version in WATI_API_VERSION (v1 or v3)."""
+    endpoint = env("WATI_API_ENDPOINT").rstrip("/")  # https://live-mt-server.wati.io/<tenant>
+    if env("WATI_API_VERSION", "v1").lower() == "v3":
+        # v3 has no tenant id in the path, the recipient goes in the body
+        parts = urllib.parse.urlparse(endpoint)
+        url = f"{parts.scheme}://{parts.netloc}/api/ext/v3/messageTemplates/send"
+        body = dict(body, target=phone)
+    else:
+        url = (endpoint + "/api/v1/sendTemplateMessage?"
+               + urllib.parse.urlencode({"whatsappNumber": phone}))
+    return url, body
+
+
 def send_template(phone, template, params):
     """Send a WATI template message. params: dict of template variable -> value."""
     body = {
@@ -185,30 +200,48 @@ def send_template(phone, template, params):
         "broadcast_name": f"{template}_{dt.datetime.now(dt.timezone.utc):%Y%m%d}",
         "parameters": [{"name": k, "value": one_line(v)} for k, v in params.items()],
     }
+    url, body = wati_request(phone, body)
     if dry_run():
-        log.info("DRY_RUN would send to %s: %s", phone, json.dumps(body))
+        log.info("DRY_RUN would send to %s: POST %s %s", phone, url, json.dumps(body))
         return True
     token = wati_key()
+    if token in ("", "CHANGE_ME"):
+        log.error("WATI token not set: put it in SSM %s (README step 4)", env("WATI_KEY_PARAM"))
+        return False
     if not token.lower().startswith("bearer "):
         token = "Bearer " + token
-    url = (env("WATI_API_ENDPOINT").rstrip("/") + "/api/v1/sendTemplateMessage?"
-           + urllib.parse.urlencode({"whatsappNumber": phone}))
-    req = urllib.request.Request(url, data=json.dumps(body).encode(), method="POST",
-                                 headers={"Authorization": token,
-                                          "Content-Type": "application/json"})
+    req = urllib.request.Request(url, data=json.dumps(body).encode(), method="POST", headers={
+        "Authorization": token,
+        "Content-Type": "application/json",
+        "Accept": "application/json",
+        # the default Python-urllib user agent is blocked by some API firewalls
+        "User-Agent": "joindevops-cost-alerts/1.1",
+    })
     try:
-        with urllib.request.urlopen(req, timeout=10) as resp:
-            result = json.loads(resp.read().decode() or "{}")
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            status, raw = resp.status, resp.read().decode(errors="replace")
     except urllib.error.HTTPError as err:
-        log.error("WATI HTTP %s for %s: %s", err.code, phone, err.read()[:500])
+        log.error("WATI HTTP %s for %s template=%s url=%s body=%s", err.code, phone, template,
+                  url, err.read()[:1000])
         return False
-    except (urllib.error.URLError, TimeoutError, ValueError) as err:
-        log.error("WATI call failed for %s: %s", phone, err)
+    except (urllib.error.URLError, TimeoutError) as err:
+        log.error("WATI call failed for %s url=%s: %s", phone, url, err)
         return False
-    if result.get("result") is False:
+    log.info("WATI response for %s template=%s: HTTP %s %s", phone, template, status, raw[:1000])
+    try:
+        result = json.loads(raw or "{}")
+    except ValueError:
+        log.error("WATI returned non-JSON for %s (wrong endpoint?)", phone)
+        return False
+    if not isinstance(result, dict):
+        return True
+    if result.get("result") is False or result.get("ok") is False or result.get("error"):
         log.error("WATI refused message to %s: %s", phone, result)
         return False
-    log.info("WATI sent %s to %s", template, phone)
+    if result.get("validWhatsAppNumber") is False:
+        log.error("WATI says %s is not a valid WhatsApp number", phone)
+        return False
+    log.info("WATI accepted %s for %s", template, phone)
     return True
 
 
@@ -431,14 +464,23 @@ def confirm_subscription(msg, member, cfg):
     with urllib.request.urlopen(url, timeout=10) as resp:
         resp.read()
     log.info("confirmed subscription for %s", msg.get("TopicArn"))
+    try:
+        result = send_welcome(member, cfg, "welcome")
+    except Exception:  # subscription is confirmed already, just record why the welcome failed
+        log.exception("welcome failed for %s", member["phone"])
+        result = "error"
+    log.info("member=%s batch=%s account=%s result=welcome-%s", member["phone"],
+             member["batch"], member["account_id"], result)
+    return response(200, "confirmed")
+
+
+def send_welcome(member, cfg, kind):
     limit = batch_limit(cfg, member["batch"])
-    result = notify(member, "welcome", env("TEMPLATE_WELCOME"), {
+    return notify(member, kind, env("TEMPLATE_WELCOME"), {
         "account_id": member["account_id"],
         "batch": member["batch"],
         "daily_limit": f"{money(limit)} per day",
-    }, "Monitoring switched on", cfg)
-    log.info("welcome for %s: %s", member["phone"], result)
-    return response(200, "confirmed")
+    }, "Monitoring switched on" if kind == "welcome" else "Test message", cfg)
 
 
 def lambda_handler(event, context):
@@ -476,7 +518,9 @@ def lambda_handler(event, context):
     if not claim(msg_key, 86400):
         return response(200, "duplicate")
     try:
-        if msg.get("Subject") == SCAN_SUBJECT or '"joindevops.resource_scan"' in msg.get("Message", ""):
+        if msg.get("Subject") == TEST_SUBJECT:
+            result = send_welcome(member, cfg, "test")
+        elif msg.get("Subject") == SCAN_SUBJECT or '"joindevops.resource_scan"' in msg.get("Message", ""):
             result = handle_scan(member, msg, cfg)
         else:
             result = handle_budget(member, msg, cfg)

@@ -296,10 +296,29 @@ WhatsApp policy: entering their own number in the stack is the member's opt-in. 
 
 ## 10. Troubleshooting (your side)
 
+**Start with the diagnostic script.** It checks the Lambda settings, the WATI token, the endpoint, recent results and the stored records for one number, and prints what is wrong. It never prints the token.
+
+```bash
+bash scripts/diagnose.sh 919876543210
+```
+
+To also send one welcome template straight to WATI, trying both API versions:
+
+```bash
+SEND_TEST=yes bash scripts/diagnose.sh 919876543210
+```
+
+**Send the welcome again.** It goes out only once, when the subscription is confirmed. If that happened while DRY_RUN was on or the token was missing, it is not repeated. To test any time, in the member account go to **SNS → Topics → `joindevops-<BATCH>-<number>` → Publish message**, set **Subject** to `JOINDEVOPS_TEST`, put any text in the body and publish. The member gets the welcome template (up to 3 a day).
+
+**WATI API version.** WATI has an older v1 API (`/<tenant-id>/api/v1/sendTemplateMessage`) and a newer v3 API (`/api/ext/v3/messageTemplates/send`). Newer API tokens (starting `wati_`) may only work with v3. If the logs show `WATI HTTP 401` or `403`, switch: `terraform apply -var wati_api_version=v3`. Every WATI answer is logged as `WATI response for ...`.
+
 | Symptom | Check |
 |---|---|
 | Member's stack OK but no welcome | Logs: `rejected topic` (wrong topic name?), `signature check failed`, or `DRY_RUN`. SNS subscription in member account stuck at *Pending confirmation* = our endpoint did not confirm; check logs and API Gateway URL. |
-| `WATI HTTP 401` | Token wrong or expired, redo step 4. |
+| `WATI HTTP 401` / `403` | Token wrong or expired (redo step 4), or a new-style token used with v1: try `wati_api_version=v3`. |
+| `WATI token not set` | The SSM value is still `CHANGE_ME`, redo step 4. |
+| `not a valid WhatsApp number` | The number has no WhatsApp account, or has the wrong country code. |
+| `result=welcome-...` | What happened to the welcome when the stack was created. |
 | `WATI refused message` / template errors | Template name or variable names differ from `docs/wati-templates.md`, or template not approved yet. |
 | `send-failed` | WATI is down or refused; SNS retries the message. |
 | `below-limit` but member says they were charged | Their spend was under the batch limit at that checkpoint; lower the batch limit. |

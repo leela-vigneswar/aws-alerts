@@ -45,6 +45,7 @@ resource "aws_lambda_function" "alert_handler" {
       CONFIG_PARAM      = aws_ssm_parameter.config.name
       WATI_KEY_PARAM    = aws_ssm_parameter.wati_api_key.name
       WATI_API_ENDPOINT = var.wati_api_endpoint
+      WATI_API_VERSION  = var.wati_api_version
       DRY_RUN           = var.dry_run
       ADMIN_PHONE       = var.admin_phone
       TEMPLATE_BUDGET   = var.template_budget
