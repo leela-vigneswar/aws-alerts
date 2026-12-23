@@ -10,6 +10,10 @@ variable "wati_api_endpoint" {
     default = "https://live-mt-server.wati.io/101461" # e.g. https://live-mt-server.wati.io/123456, from WATI > API Docs
 }
 
+variable "wati_api_version" {
+    default = "v1" # v1 = /<tenant>/api/v1/sendTemplateMessage, v3 = /api/ext/v3/messageTemplates/send
+}
+
 variable "dry_run" {
     default = "true" # "true" only logs the WhatsApp it would send, set "false" after testing
 }

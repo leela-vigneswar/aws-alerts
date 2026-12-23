@@ -73,6 +73,8 @@ def event(msg):
 
 
 class FakeResp:
+    status = 200
+
     def __init__(self, body):
         self.body = body
 
@@ -124,11 +126,14 @@ def h(monkeypatch):
             q = urllib.parse.parse_qs(urllib.parse.urlparse(req.full_url).query)
             body = json.loads(req.data)
             assert req.get_header("Authorization") == "Bearer secret-token"
-            sent.append(("wati", q["whatsappNumber"][0], body))
-            return FakeResp(b'{"result": true}')
+            assert req.get_header("User-agent").startswith("joindevops-cost-alerts")
+            number = q["whatsappNumber"][0] if q else body["target"]
+            sent.append(("wati", number, body, req.full_url))
+            return FakeResp(handler.WATI_REPLY[0])
 
         monkeypatch.setattr(handler.urllib.request, "urlopen", fake_urlopen)
         handler.SENT = sent
+        handler.WATI_REPLY = [b'{"result": true, "validWhatsAppNumber": true}']
         yield handler
 
 
@@ -261,3 +266,40 @@ def test_dry_run_does_not_call_wati(h, monkeypatch):
     monkeypatch.setenv("DRY_RUN", "true")
     assert h.lambda_handler(event(notification(BUDGET_TEXT)), None)["body"] == "sent"
     assert not wati(h)
+
+
+def test_v3_api_url_and_target(h, monkeypatch):
+    monkeypatch.setenv("WATI_API_VERSION", "v3")
+    assert h.lambda_handler(event(notification(BUDGET_TEXT)), None)["body"] == "sent"
+    call = wati(h)[0]
+    assert call[3] == "https://live-mt-server.wati.io/api/ext/v3/messageTemplates/send"
+    assert call[2]["target"] == "919876543210"
+
+
+def test_invalid_whatsapp_number_is_a_failure(h):
+    h.WATI_REPLY[0] = b'{"result": true, "validWhatsAppNumber": false}'
+    assert h.lambda_handler(event(notification(BUDGET_TEXT)), None)["statusCode"] == 502
+
+
+def test_placeholder_token_is_reported(h, monkeypatch):
+    boto3.client("ssm").put_parameter(Name="/joindevops/prod/cost-alerts/wati-api-key",
+                                      Type="SecureString", Value="CHANGE_ME", Overwrite=True)
+    h._wati_key_cache["value"] = None
+    assert h.lambda_handler(event(notification(BUDGET_TEXT)), None)["statusCode"] == 502
+    assert not wati(h)
+
+
+def test_test_subject_resends_welcome(h):
+    r = h.lambda_handler(event(notification("hello", subject="JOINDEVOPS_TEST")), None)
+    assert r["body"] == "sent"
+    assert wati(h)[0][2]["template_name"] == "aws_monitor_welcome"
+
+
+def test_welcome_error_still_confirms(h, monkeypatch):
+    def boom(*a):
+        raise RuntimeError("ssm down")
+    monkeypatch.setattr(h, "send_welcome", boom)
+    msg = signed({"Type": "SubscriptionConfirmation", "MessageId": "c-2", "TopicArn": TOPIC,
+                  "Message": "confirm", "Token": "tok", "Timestamp": now_iso(),
+                  "SubscribeURL": "https://sns.us-east-1.amazonaws.com/?Action=ConfirmSubscription&Token=tok"})
+    assert h.lambda_handler(event(msg), None)["statusCode"] == 200
