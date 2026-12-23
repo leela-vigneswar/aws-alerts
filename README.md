@@ -10,8 +10,8 @@ Open to everyone: no invite or activation code.
 
 | Alert | Source (in member account) | Sent when | WATI template |
 |---|---|---|---|
-| Daily spend | AWS Budget `joindevops-daily` (checkpoints $0.50, $1, $1.50, $2, $3) | Spend is above the member's **batch limit** (set by you) | `aws_cost_alert` |
-| Monthly spend | AWS Budget `joindevops-monthly` (member picks the amount) | 50%, 80%, 100% actual, or forecast above 100% | `aws_cost_alert` |
+| Daily spend | AWS Budget `joindevops-daily` (checkpoints $0.50, $1, $1.50, $2, $3) | Spend is above the member's **batch limit** (set by you) | `aws_cost_alerts` |
+| Monthly spend | AWS Budget `joindevops-monthly` (member picks the amount) | 50%, 80%, 100% actual, or forecast above 100% | `aws_cost_alerts` |
 | Paid resources running | Scanner Lambda, every 6 h, all regions | EKS, NAT Gateway, Load Balancer, RDS, EC2 (non free tier, or more than one free-tier micro), unattached EBS, unused Elastic IP, EBS over 30 GB, running ≥ `min_running_hours` | `aws_resource_alert` |
 | Free tier nearly used | Scanner Lambda (AWS Free Tier API) | Usage ≥ `free_tier_alert_percent` or forecast ≥ 100% | `aws_resource_alert` |
 | Setup done | SNS subscription confirmation | Once, when the member creates the stack | `aws_monitor_welcome` |
@@ -151,7 +151,7 @@ With or without the `Bearer ` prefix both work.
    Alert Threshold: > $2.00
    ACTUAL Amount: $2.14
    ```
-   Log shows `DRY_RUN would send ... aws_cost_alert` (the default limit is $1.00).
+   Log shows `DRY_RUN would send ... aws_cost_alerts` (the default limit is $1.00).
 4. **Run the scanner**: **Lambda → `joindevops-resource-scanner` → Test** with `{"always_publish": true}`. With nothing running you see `result=nothing-to-report`; start an EC2 `t3.small` and set `min_running_hours` to `0` in the config to see a resource alert.
 
 ### Step 6: Go live
