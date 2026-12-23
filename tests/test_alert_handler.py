@@ -95,7 +95,7 @@ def h(monkeypatch):
         monkeypatch.setenv("WATI_KEY_PARAM", "/joindevops/prod/cost-alerts/wati-api-key")
         monkeypatch.setenv("WATI_API_ENDPOINT", "https://live-mt-server.wati.io/1234")
         monkeypatch.setenv("DRY_RUN", "false")
-        monkeypatch.setenv("TEMPLATE_BUDGET", "aws_cost_alert")
+        monkeypatch.setenv("TEMPLATE_BUDGET", "aws_cost_alerts")
         monkeypatch.setenv("TEMPLATE_RESOURCE", "aws_resource_alert")
         monkeypatch.setenv("TEMPLATE_WELCOME", "aws_monitor_welcome")
         monkeypatch.setenv("TEMPLATE_ADMIN", "aws_admin_copy")

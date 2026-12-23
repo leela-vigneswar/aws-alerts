@@ -13,7 +13,7 @@ resource "aws_ssm_parameter" "config" {
 resource "aws_ssm_parameter" "wati_api_key" {
   name  = "/${var.project}/${var.environment}/cost-alerts/wati-api-key"
   type  = "SecureString"
-  value = "wati_8aae3220-d441-433d-84d4-5d8e5aab2408.wWZaPrWE-ozKhhBqU8uwEEJQCMM88zsNPECh4FWwBETcEZvfaOYlv-z7k0Wg0v6H0P6R76n1StqU6HjlK2NyG0PTVH50w6B-HOHUrtZlUHApjmGGeFsIposDfCrg0d_l"
+  value = "CHANGE_ME" # never put the real token here, set it with the CLI (README step 4)
 
   lifecycle {
     ignore_changes = [value]
